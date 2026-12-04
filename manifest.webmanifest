@@ -1,6 +1,6 @@
 {
   "id": "./",
-  "name": "ARCANA DUEL · INFINITE PARADOX",
+  "name": "ARCANA DUEL · 4,000 PARADOX",
   "short_name": "Arcana Duel",
   "lang": "ja",
   "start_url": "./index.html",
@@ -27,5 +27,10 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "description": "4,000種類のカード、手札キープ、代償コンボ。育てて挑むオフラインカードバトル。",
+  "categories": [
+    "games",
+    "entertainment"
   ]
 }

@@ -1,0 +1,56 @@
+'use strict';
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'..');
+const memory=new Map();
+const ctx=vm.createContext({console,assert,localStorage:{getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v)},crypto:require('node:crypto').webcrypto,performance,Date,Math,JSON,Uint32Array});
+for(const name of ['legacy-cards.js','engine.js','summons.js','cards-a.js','cards-b.js','cards-expansion.js','persistence.js'])vm.runInContext(fs.readFileSync(path.join(root,'src',name),'utf8'),ctx,{filename:name,timeout:20000});
+const result=vm.runInContext(`
+initializeCatalog();profile=freshProfile();
+const TEST_REPORT={passed:[],failed:[],smokeExecutions:0};
+function test(name,fn){try{fn();TEST_REPORT.passed.push(name)}catch(err){TEST_REPORT.failed.push({name,error:err.message,stack:err.stack})}}
+function fresh(){createBattle([],1,{hp:0,power:0,shield:0,energy:0},true,[],12345);p.energy=20;e.energy=20;p.hand=[];e.hand=[];p.deck=[];e.deck=[];return {p,e}}
+function id(name){const c=cards.find(x=>x.name===name);assert.ok(c,'card '+name);return c.id}
+function cast(name,me=p,foe=e){const i=id(name);me.hand.unshift(i);assert.ok(use(me,foe,0),'use '+name)}
+function inspect(a,context){for(const [k,v] of Object.entries(a)){if(typeof v==='number'){assert.ok(Number.isFinite(v),context+' nonfinite '+k);assert.ok(Number.isInteger(v),context+' fractional '+k);if(k!=='prevCost')assert.ok(v>=0,context+' negative '+k)}}assert.ok(a.hp<=a.max,context+' HP above max');assert.ok(a.energy<=20,context+' mana cap');assert.ok(a.minions<=12,context+' minion cap');assert.ok(a.hand.length<=9,context+' hand cap');for(const zone of ['hand','deck','discard','exile'])assert.ok(a[zone].every(i=>Number.isInteger(i)&&cards[i]),context+' invalid '+zone)}
+function allRules(a){for(const event of ['start','end','hurt','heal','draw','discard','exile','attack','card']){rule(a,event,'shield',1);rule(a,event,'heal',1);rule(a,event,'force',1,'enemy');rule(a,event,'mana',1)}}
+test('4,000 exact unique definitions / theme & rarity references',()=>{assert.equal(cards.length,4000);assert.equal(new Set(cards.map(x=>x.name)).size,4000);for(const c of cards){assert.ok(THEMES[c.theme]);assert.ok(RARITIES[c.rarity]);assert.ok(c.cost>=0&&c.cost<=5);assert.ok(typeof c.fx==='function');assert.ok(c.desc)}});
+test('All combo and preset card names resolve',()=>{for(const guide of [...COMBOS_A,...COMBOS_B,...PRESETS_A,...PRESETS_B,...EXPANSION_COMBOS,...EXPANSION_PRESETS])for(const name of (guide.cards||guide.core)){assert.ok(cards.some(c=>c.name===name),name)}});
+const fields=['shield','power','armor','poison','regen','weak','vuln','focus','reflect','boost','debt','tax','freeze','bomb','loss','heat','frost','charge','omen','minions','rift','played','combo','healed','damageTaken','discarded','exiled','drawn'];
+const scenarios=['empty','resources','critical','caps','hooks','retained'];
+for(const scenario of scenarios)test('All 4,000 effects: '+scenario,()=>{for(const c of cards){fresh();p.hand=[c.id];if(scenario!=='empty'){p.hand.push(0,7,18);p.deck=[0,7,18,1,13];p.discard=[9,8,10];p.exile=[12,14];e.hand=[0,7,18];e.deck=[9,8,13];e.discard=[0,18];e.exile=[12];p.hp=37;e.hp=47;for(const k of fields){p[k]=scenario==='caps'?999:7;e[k]=scenario==='caps'?999:5}p.energy=20;e.energy=20;p.minions=Math.min(12,p.minions);e.minions=Math.min(12,e.minions);p.power=Math.min(200,p.power);e.power=Math.min(200,e.power);p.startHP=60;e.startHP=60;p.prevCost=1;p.lastType=S;p.last=18;e.last=1;}
+ if(scenario==='critical'){p.hp=1;e.hp=1;p.guard=1;p.forceGuard=1;e.guard=1;e.forceGuard=1}
+ if(scenario==='hooks'){allRules(p);allRules(e);p.ledger=1;p.masochism=1;p.insurance=1;p.overheal=1;e.ledger=1;e.masochism=1;e.insurance=1;e.overheal=1}
+ if(scenario==='retained'){p.carried=[0];p.held=[0];}
+ const playable=canUse(p,c.id);try{const used=use(p,e,0);assert.equal(used,playable,c.name+' canUse mismatch');inspect(p,c.name+' player');inspect(e,c.name+' enemy');if(p.hp===0||e.hp===0){assert.equal(battle.phase,'done',c.name+' unresolved death');assert.equal(battle.winner,p.hp===0&&e.hp===0?'draw':e.hp===0?'player':'enemy')}else assert.notEqual(battle.phase,'done',c.name+' premature end');assert.equal(hookDepth,0,c.name+' hook stack');TEST_REPORT.smokeExecutions++;}catch(err){throw Error(c.name+' (#'+c.id+') '+err.message)}
+ }});
+test('Heat + frost converts to mana and removes both downsides',()=>{fresh();p.energy=3;cast('炉心点火');cast('氷漬けの前借り');assert.equal(p.heat,8);assert.equal(p.frost,9);assert.equal(p.energy,7);cast('蒸気タービン');assert.equal(p.energy,12);assert.equal(p.heat,2);assert.equal(p.frost,3)});
+test('Heat startup loss is floor half and heat halves once',()=>{fresh();p.heat=9;begin(p);assert.equal(p.hp,56);assert.equal(p.heat,4)});
+test('Frost startup taxes mana at most 3 then decays by 3',()=>{fresh();p.frost=12;begin(p);assert.equal(p.energy,0);assert.equal(p.frost,9)});
+test('Frost forward loan becomes enemy debt: 27 delayed damage',()=>{fresh();p.energy=3;cast('氷漬けの前借り');cast('冷凍郵便');cast('凍結決算');assert.equal(p.frost,0);assert.equal(e.frost,0);assert.equal(e.debt,27);begin(e);assert.equal(e.hp,33);assert.equal(e.debt,0)});
+test('Pain grants charge, railgun pays its own recoil',()=>{fresh();p.energy=10;cast('圧電の誓い');cast('血の供物');assert.equal(p.hp,54);assert.equal(p.charge,4);cast('漏電契約');assert.equal(p.hp,50);assert.equal(p.charge,16);cast('電磁砲の反動');assert.equal(e.hp,0);assert.equal(p.hp,34);assert.equal(p.charge,4);assert.equal(battle.winner,'player')});
+test('Zero mana condition counts paid cost, then reboots to 3',()=>{fresh();p.energy=8;cast('魔力の寸止め');assert.equal(p.energy,1);assert.equal(p.charge,21);cast('小銭の刃');assert.equal(e.hp,46);assert.equal(p.energy,0);cast('空財布の魔術');assert.equal(p.energy,3);assert.equal(p.debt,0)});
+test('Omen foresight checks top card BEFORE drawing',()=>{fresh();p.deck=[7];cast('奇数の予言');assert.equal(p.omen,6);assert.equal(p.hand.at(-1),7);p.deck=[1];cast('偶数の予言');assert.equal(p.shield,14);assert.equal(p.hand.at(-1),1)});
+test('Omen draw rules and summon payoff form an actual chain',()=>{fresh();p.deck=[0,1,3,4,7,8];cast('予言者の手記');cast('星の契約');assert.equal(p.omen,2);gain(p,'omen',7);cast('悪夢の実体化');assert.equal(p.omen,0);assert.equal(p.minions,3)});
+test('Minions attack once with no power or focus and decay once',()=>{fresh();p.minions=3;p.power=20;p.focus=10;e.shield=1;finish(p);assert.equal(e.hp,55);assert.equal(p.minions,2);assert.equal(p.focus,10)});
+test('Summon contract borrowed cost transferred before multi-hit payoff',()=>{fresh();cast('傭兵未払い');assert.equal(p.minions,5);assert.equal(p.debt,15);cast('債権譲渡');cast('群狼の供物');assert.equal(p.debt,0);assert.equal(e.debt,15);assert.equal(e.hp,40);assert.equal(p.minions,0)});
+test('Recovery cannot redraw the currently resolving card',()=>{fresh();p.deck=[];p.discard=[];cast('星の契約');assert.equal(p.hand.length,0);assert.deepEqual(p.discard,[id('星の契約')])});
+test('Rift exile gains resources, recovery removes exile firepower',()=>{fresh();p.deck=[7,8,9];cast('忘却の研究所');cast('裂け目の書庫');assert.equal(p.rift,9);assert.equal(p.exile.length,3);const recovered=p.exile.at(-1);cast('忘却のしおり');assert.equal(p.rift,6);assert.equal(p.exile.length,2);assert.ok(p.hand.includes(recovered))});
+test('Mean HP permits equality rewrite then odd finisher',()=>{fresh();p.hp=20;e.hp=60;cast('平均という暴力');assert.equal(p.hp,40);assert.equal(e.hp,40);cast('計算不能の証明');assert.equal(e.hp,1);cast('奇数禁止令');assert.equal(e.hp,0);assert.equal(battle.winner,'player')});
+test('Mean HP respects unequal maximums and equality may fail',()=>{fresh();p.max=60;p.hp=60;e.max=300;e.hp=200;cast('平均という暴力');assert.equal(p.hp,60);assert.equal(e.hp,130);cast('計算不能の証明');assert.equal(e.hp,60)});
+test('Decimal self cutoff pays shield and ledger, including self death',()=>{fresh();p.hp=37;p.ledger=1;cast('十進の避難');assert.equal(p.hp,30);assert.equal(p.shield,28);assert.equal(p.loss,7);cast('盾の処刑');assert.equal(e.hp,32);assert.equal(p.shield,0);cast('損害賠償');assert.equal(e.hp,25);assert.equal(p.loss,0);fresh();p.hp=7;cast('十進の避難');assert.equal(p.hp,0);assert.equal(battle.winner,'enemy')});
+test('Simultaneous decimal cutoff produces draw and does not revive',()=>{fresh();p.hp=8;e.hp=9;cast('端数の回収業者');assert.equal(p.hp,0);assert.equal(e.hp,0);assert.equal(battle.winner,'draw')});
+test('Integer arithmetic: prime, square root, digit reversal, GCD',()=>{fresh();p.hp=13;cast('素数の貯蓄');assert.equal(p.omen,5);e.hp=49;cast('平方根の診断');assert.equal(e.hp,21);cast('桁の鏡');assert.equal(e.hp,12);p.hp=18;cast('最大公約の盾');assert.equal(p.shield,18)});
+test('Heal -> minions; nested trigger heal cannot make infinite loops',()=>{fresh();p.hp=40;rule(p,'heal','heal',3);rule(p,'heal','minions',2);rule(p,'hurt','force',1);heal(p,5);assert.equal(p.hp,48);assert.equal(p.minions,2);force(p,2);assert.equal(p.hp,45);assert.equal(hookDepth,0)});
+test('Rules refresh to max and never silently stack',()=>{fresh();rule(p,'draw','omen',1);rule(p,'draw','omen',3);rule(p,'draw','omen',2);assert.equal(p.rules.length,1);assert.equal(p.rules[0].n,3);p.deck=[0];draw(p,1);assert.equal(p.omen,3)});
+test('Battle death on startup prevents later heal, draw or energy refresh',()=>{fresh();p.hp=10;p.bomb=1;p.regen=100;p.deck=[0,1,3];p.energy=2;begin(p);assert.equal(p.hp,0);assert.equal(p.hand.length,0);assert.equal(p.energy,2);assert.equal(battle.phase,'done')});
+test('AI candidate simulation is pure and deterministic',()=>{fresh();e.hand=[id('炉心点火'),id('熱暴走'),id('月の癒し'),id('血の税金')];e.energy=5;e.hp=50;const before=JSON.stringify(battle);const one=chooseAI(e,p);assert.equal(JSON.stringify(battle),before);assert.deepEqual(chooseAI(e,p),one);assert.equal(hookDepth,0)});
+test('16 themed autopilot duels terminate or remain within turn/action bounds',()=>{for(let theme=0;theme<16;theme++){const deck=Array.from({length:18},(_,j)=>112+theme*18+j).concat([0,7,9,18]);createBattle(deck,1,{hp:0,power:0,shield:0,energy:0},true,deck,300+theme);for(let turn=0;turn<20&&battle.phase!=='done';turn++){const actor=turn%2===0?p:e,foe=turn%2===0?e:p;if(turn){battle.phase=turn%2===0?'player':'cpu';if(turn%2===0)battle.round++;begin(actor)}for(let act=0;act<15&&battle.phase!=='done';act++){const best=chooseAI(actor,foe);if(!best)break;assert.ok(use(actor,foe,best.index));inspect(actor,'AI actor');inspect(foe,'AI foe')}if(battle.phase!=='done')finish(actor)}inspect(p,'autopilot p');inspect(e,'autopilot e');assert.equal(hookDepth,0)}});
+test('Completed battles reject any further card use',()=>{fresh();e.hp=0;checkWinner();p.hand=[0];const hp=e.hp,en=p.energy;assert.equal(use(p,e,0),false);assert.equal(e.hp,hp);assert.equal(p.energy,en)});
+test('Ordinary HP rewrite cannot resurrect a character killed by a prior hook',()=>{fresh();p.hp=60;e.hp=40;rule(p,'hurt','force',100,'enemy');cast('平均という暴力');assert.equal(p.hp,50);assert.equal(e.hp,0);assert.equal(battle.winner,'player')});
+TEST_REPORT;
+`,ctx,{filename:'engine-cards.test.cjs:vm',timeout:120000});
+console.log(JSON.stringify({passed:result.passed.length,failed:result.failed.length,smokeExecutions:result.smokeExecutions,tests:result.passed,failures:result.failed},null,2));
+if(result.failed.length)process.exitCode=1;
