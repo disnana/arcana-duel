@@ -1,0 +1,2 @@
+/* Apply saved appearance before painting to avoid a dark flash in light mode. */
+(()=>{let mode='auto';try{const raw=localStorage.getItem('arcana-nexus-4000-v2')||localStorage.getItem('arcana-nexus-400-v1');mode=JSON.parse(raw||'{}').settings?.theme||'auto';}catch{}const dark=mode==='dark'||mode==='auto'&&window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.dataset.theme=dark?'dark':'light';document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark?'#121019':'#f8f6fa');})();
