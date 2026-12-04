@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#121019">
+  <meta name="description" content="4,000種類のカードと手札キープで、代償を力に変える戦略カードバトル。">
+  <title>ARCANA DUEL · INFINITE PARADOX</title>
+  <!--STYLES-->
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Arcana Duel">
+</head>
+<body>
+  <svg class="svg-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 2.8 7.2L22 12l-7.2 2.8L12 22l-2.8-7.2L2 12l7.2-2.8Z"/></symbol>
+    <symbol id="i-duel" viewBox="0 0 24 24"><path d="m4 3 5 2 10 14M3 4l2 5 14 10M4 20l3-3m10-10 3-3M3 16l5 5M16 3l5 5M20 3l-5 2-3 4m-3 3-4 3-2 5"/></symbol>
+    <symbol id="i-cards" viewBox="0 0 24 24"><rect x="8" y="3" width="12" height="17" rx="2"/><path d="m4 6-2 1 3 14 8-1M14 7v9M11 11.5h6"/></symbol>
+    <symbol id="i-deck" viewBox="0 0 24 24"><path d="m3 8 9-5 9 5-9 5Zm0 5 9 5 9-5M3 18l9 5 9-5"/></symbol>
+    <symbol id="i-growth" viewBox="0 0 24 24"><path d="M4 20V10m8 10V4m8 16v-7M1 10l3-3 3 3M9 4l3-3 3 3M17 13l3-3 3 3"/></symbol>
+    <symbol id="i-gem" viewBox="0 0 24 24"><path d="m5 4-4 6 11 12 11-12-4-6ZM1 10h22M5 4l7 18 7-18M9 4l-2 6m8-6 2 6"/></symbol>
+    <symbol id="i-dust" viewBox="0 0 24 24"><path d="m12 3 2 6 6 2-6 2-2 6-2-6-6-2 6-2ZM20 2v4m-2-2h4M4 19v4m-2-2h4"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6"/><path d="m15 15 6 6"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <a class="brand" href="#battle" aria-label="ARCANA DUEL 対戦画面">
+      <span class="brand-sigil"><svg><use href="#i-star"/></svg></span>
+      <span><strong>ARCANA DUEL</strong><small>INFINITE PARADOX</small></span>
+      <span class="edition-badge">4,000</span>
+    </a>
+    <div class="top-resources">
+      <span class="resource resource-gem" title="ガチャに使う星石"><svg><use href="#i-gem"/></svg><b id="gems">0</b><span>星石</span></span>
+      <span class="resource resource-dust" title="カードの生成に使う欠片"><svg><use href="#i-dust"/></svg><b id="dust">0</b><span>欠片</span></span>
+      <span id="save-status" class="save-status" role="status">保存済み</span>
+    </div>
+    <label class="theme-switch"><span class="sr-only">画面の配色</span><select id="theme-mode" aria-label="画面の配色"><option value="auto">自動</option><option value="dark">ダーク</option><option value="light">ホワイト</option></select></label>
+  </header>
+
+  <div class="app-layout">
+    <nav class="main-nav" aria-label="メインメニュー">
+      <div class="nav-label">PLAY</div>
+      <button type="button" data-view="battle" class="nav-item active" aria-current="page"><svg><use href="#i-duel"/></svg><span>対戦</span></button>
+      <button type="button" data-view="collection" class="nav-item"><svg><use href="#i-cards"/></svg><span>図鑑</span></button>
+      <button type="button" data-view="gacha" class="nav-item"><svg><use href="#i-star"/></svg><span>召喚</span></button>
+      <button type="button" data-view="decks" class="nav-item"><svg><use href="#i-deck"/></svg><span>デッキ</span></button>
+      <button type="button" data-view="growth" class="nav-item"><svg><use href="#i-growth"/></svg><span>育成</span></button>
+      <div class="nav-foot"><span>✦</span><small>欠点こそ、<br>最強の武器。</small></div>
+    </nav>
+
+    <main class="workspace" id="main-content">
+      <section id="view-battle" class="view battle-view" aria-labelledby="battle-heading">
+        <div class="view-heading battle-heading">
+          <div><p class="eyebrow">THE ASCENSION</p><h1 id="battle-heading">深淵への挑戦 <span id="profile-stage" class="heading-badge">01 F</span></h1></div>
+          <div class="heading-actions"><span id="battle-mode" class="mode-badge">階層戦</span><button class="icon-text-button" type="button" data-action="rules">遊び方 <span>?</span></button></div>
+        </div>
+
+        <div class="battle-board">
+          <div class="battle-topline"><span class="round-badge" id="round-label">ROUND 01</span><span id="phase-label" class="phase-label">あなたのターン</span><button type="button" id="battle-start" class="text-button">新しい対戦</button></div>
+          <div class="arena">
+            <article id="player-panel" class="combatant player-combatant">
+              <div class="combatant-top"><div class="portrait portrait-player" aria-hidden="true">☽</div><div class="combatant-identity"><span class="fighter-label">YOU</span><h2 id="player-name">星の術師</h2></div><button class="fighter-info" type="button" data-action="status-player" aria-label="自分の状態を詳しく見る">＋</button></div>
+              <div class="health-label"><span class="health-title">HP</span><strong id="php">60 <small>/ 60</small></strong></div>
+              <div class="hp-track"><div id="php-bar" class="hp-fill player-hp"></div></div>
+              <div class="status-strip" id="pstatus" aria-label="自分の主な状態"></div>
+              <div id="player-summons" class="summon-strip" role="group" aria-label="自分の召喚ユニット"><span class="summon-empty-label">召喚なし</span></div>
+            </article>
+            <div class="versus-mark" aria-hidden="true"><span>✦</span><b>VS</b><span>✦</span></div>
+            <article id="enemy-panel" class="combatant enemy-combatant">
+              <div class="combatant-top"><div class="portrait portrait-enemy" aria-hidden="true">♜</div><div class="combatant-identity"><span class="fighter-label">ENEMY</span><h2 id="enemy-name">深淵の王</h2></div><button class="fighter-info" type="button" data-action="status-enemy" aria-label="敵の状態を詳しく見る">＋</button></div>
+              <div class="health-label"><span class="health-title">HP</span><strong id="ehp">60 <small>/ 60</small></strong></div>
+              <div class="hp-track"><div id="ehp-bar" class="hp-fill enemy-hp"></div></div>
+              <div class="status-strip" id="estatus" aria-label="敵の主な状態"></div>
+              <div id="enemy-summons" class="summon-strip" role="group" aria-label="敵の召喚ユニット"><span class="summon-empty-label">召喚なし</span></div>
+            </article>
+          </div>
+          <div class="arena-footer"><span id="enemy-intent" class="sr-only">代償を恐れず、コンボを組み立てよう。</span><button id="enemy-intent-detail" class="enemy-preview-button" type="button" aria-haspopup="dialog"><span class="intent-label">次の一手（予測）</span><span id="enemy-preview">対戦開始後に表示</span><span class="intent-arrow" aria-hidden="true">↗</span></button><span id="pile-counts">山札 0 · 捨て札 0 · 除外 0</span></div>
+          <div id="battle-result" class="battle-result" aria-live="polite" hidden></div>
+        </div>
+
+        <div class="hand-section">
+          <div class="hand-heading"><div><h2>YOUR HAND</h2><span id="hand-count" class="muted">0 枚</span><span id="retain-count" class="retain-count">キープ 0/2</span></div><div id="energy-bar" class="energy-bar" aria-label="使用可能な魔力"></div></div>
+          <div class="hand-tools" aria-label="手札の操作"><button id="hand-overview" class="btn-secondary" type="button" aria-haspopup="dialog">手札一覧</button><button id="tactical-draw" class="btn-secondary" type="button" aria-label="魔力1を使って手札を補充">補充 1✦</button><button id="mulligan" class="btn-secondary" type="button" aria-haspopup="dialog" title="初手を2枚まで選び直す">初手を整える</button></div>
+          <div id="hand" class="hand" aria-label="手札"><div class="hand-empty">カードを選んで、運命を変える。</div></div>
+          <div class="hand-scroll-hint">← スワイプ · 一覧なら全手札をまとめて確認 →</div>
+        </div>
+
+        <div id="selection" class="selection-bar">
+          <div class="selected-hero">
+            <div id="selected-icon" class="selected-icon" aria-hidden="true">✦</div>
+            <div class="selected-copy">
+              <div class="selected-heading"><button id="selected-name" class="selected-card-title" type="button" title="カードの詳しい効果とコンボを開く">カードを選択</button><span id="selected-meta" class="muted">タップで効果を確認</span></div>
+              <p id="selected-desc">カードを選んだあと「使用する」で発動します。</p>
+              <div id="selected-tags" class="selected-tags"><span class="selected-tag">選んで使用</span><span class="selected-tag">2枚までキープ</span></div>
+            </div>
+          </div>
+          <div class="battle-actions"><button id="play-card" class="btn-primary" type="button" disabled>使用する <svg><use href="#i-star"/></svg></button><button id="hold-card" class="btn-secondary" type="button" aria-pressed="false" disabled>次へキープ</button><button id="end-turn" class="btn-secondary" type="button">ターン終了 <svg><use href="#i-arrow"/></svg></button></div>
+        </div>
+        <details class="battle-log details-panel"><summary><span>戦闘ログ</span><span class="details-chevron">⌄</span></summary><div id="combat-log" class="combat-log" aria-label="戦闘ログ"></div></details>
+      </section>
+
+      <section id="view-collection" class="view" aria-labelledby="collection-heading" hidden>
+        <div class="view-heading"><div><p class="eyebrow">THE ARCHIVE</p><h1 id="collection-heading">アルカナ図鑑 <span id="collection-count" class="heading-badge">112 / 4,000</span></h1></div><p class="heading-note">カードを選ぶと、効果とコンボが見られます。</p></div>
+        <div class="filterbar collection-filters">
+          <label class="search-field"><svg><use href="#i-search"/></svg><input id="collection-search" type="search" placeholder="名前・効果で検索" aria-label="カードを検索"></label>
+          <select id="theme-filter" aria-label="カードのテーマ"><option value="all">すべてのテーマ</option></select>
+          <select id="type-filter" aria-label="カードの種類"><option value="all">すべての種類</option></select>
+          <select id="rarity-filter" aria-label="カードのレアリティ"><option value="all">全レアリティ</option></select>
+          <select id="aspect-filter" aria-label="カードの契約条件"><option value="all">すべての契約</option></select>
+          <select id="owned-filter" aria-label="カードの所持状態"><option value="all">すべて</option><option value="owned">所持カード</option><option value="missing">未所持</option></select>
+        </div>
+        <div id="collection-grid" class="card-grid collection-grid"></div>
+        <div id="collection-pager" class="pager" aria-label="図鑑のページ"></div>
+      </section>
+
+      <section id="view-gacha" class="view" aria-labelledby="gacha-heading" hidden>
+        <div class="view-heading"><div><p class="eyebrow">ASTRAL SUMMON</p><h1 id="gacha-heading">星詠みの召喚</h1></div><p class="heading-note">戦いで集めた星石から、新しい可能性を。</p></div>
+        <button id="claim-reward" class="btn-secondary reward-shortcut" type="button" hidden>勝利報酬のカードを選ぶ <span aria-hidden="true">↗</span></button>
+        <details id="construction-kits" class="details-panel construction-kits" open><summary><span>テーマ構築キット</span><span id="kit-available" class="kit-available">0 回分</span><span class="details-chevron" aria-hidden="true">⌄</span></summary><div class="kit-body details-content"><div class="kit-controls"><label>コンボの軸を選ぶ<select id="kit-select" aria-label="受け取る構築キットのテーマ"></select></label><button id="claim-kit" class="btn-primary" type="button">6枚を受け取る</button></div><p id="kit-note">初回に1回、以降は3勝ごとに1回。同じテーマの核になる6枚を獲得できます。</p></div></details>
+        <div class="summon-hero">
+          <div class="summon-copy"><span class="collection-tag">4,000 ARCANAS</span><h2>運命の一枚を、<br>呼び覚ます。</h2><p>テーマを選んで、コンボの続きを手に入れよう。</p><div class="summon-selectors"><label class="summon-selector">召喚するテーマ<select id="gacha-banner"><option value="all">万象の召喚</option></select></label><label class="summon-selector">収録セット<select id="gacha-set"><option value="all">すべて（3,888種類）</option><option value="original">旧作（288種類）</option><option value="expansion">拡張（3,600種類）</option></select></label></div><div id="gacha-pity" class="pity-note"></div></div>
+          <div class="summon-art" aria-hidden="true"><div class="summon-orbit orbit-one"></div><div class="summon-orbit orbit-two"></div><div class="summon-card back-card"></div><div class="summon-card front-card"><div class="tarot-corner">✦</div><div class="tarot-seal"><svg><use href="#i-star"/></svg></div><span>ARCANA</span><div class="tarot-corner bottom">✦</div></div><span class="floating-star star-one">✧</span><span class="floating-star star-two">✦</span><span class="floating-star star-three">✧</span></div>
+        </div>
+        <div class="summon-controls"><button id="pull-one" class="btn-secondary" type="button"><span>1 回召喚</span><small id="gacha-cost-one">100 星石</small></button><button id="pull-ten" class="btn-primary" type="button"><span>10 回召喚</span><small id="gacha-cost-ten">500 星石 · SR以上1枚保証</small></button></div>
+        <details id="gacha-rates" class="details-panel"><summary><span>排出率・保証・重複カードについて</span><span class="details-chevron">⌄</span></summary><div id="gacha-rates-body" class="details-content rates-content"><p>3,888種類が召喚対象です。以前の112種類は最初から所持しています。星石はゲーム内通貨のみです。</p><table><caption>基本確率（保証分は除く）</caption><thead><tr><th>レア度</th><th>確率</th><th>重複時の欠片</th><th>作成に必要な欠片</th></tr></thead><tbody><tr><td>N</td><td>50%</td><td>10</td><td>60</td></tr><tr><td>R</td><td>30%</td><td>25</td><td>150</td></tr><tr><td>SR</td><td>15%</td><td>60</td><td>360</td></tr><tr><td>UR</td><td>5%</td><td>150</td><td>900</td></tr></tbody></table><p><strong>10回召喚：</strong>SR以上を1枚以上保証。9枚目までにSR以上が出なかった場合、最後の1枚をSR以上にします。</p><p><strong>30回保証：</strong>URを引いてから最大30回でUR保証。URを引くと回数をリセットし、召喚テーマを変えても引き継ぎます。保証枠は未所持を優先します。選択テーマの未所持候補が尽きた場合は、同じ収録セットの他テーマから選びます。</p><p><strong>テーマ選択：</strong>レア度抽選後、70%で選択テーマのカード、30%で全テーマから抽選します。全テーマの枠にも選択テーマが含まれるため、実際の選択テーマ排出は70%以上です。</p><p>重複したカードは欠片に変わります。未所持カードは図鑑で選んで、欠片から直接作成できます。</p></div></details>
+        <div class="section-caption"><h2>SUMMON RESULTS</h2><span>新しいカードがここに現れます</span></div>
+        <div id="gacha-results" class="card-grid gacha-results"><div class="empty-state"><span>✧</span><p>最初の一枚が、次のコンボになる。</p></div></div>
+      </section>
+
+      <section id="view-decks" class="view" aria-labelledby="decks-heading" hidden>
+        <div class="view-heading"><div><p class="eyebrow">THE WORKSHOP</p><h1 id="decks-heading">デッキ工房</h1></div><div class="heading-actions"><button id="deck-trial" class="btn-secondary" type="button">全カードで試す</button><button id="deck-activate" class="btn-primary" type="button">使用デッキに設定</button></div></div>
+        <div class="deck-controls panel">
+          <div class="deck-save-row"><label>保存先<select id="deck-slot-select" aria-label="保存するデッキスロット"></select></label><label class="deck-name-field">デッキ名<input id="deck-name" type="text" maxlength="28" placeholder="お気に入りのデッキ"></label><button id="deck-save" class="btn-primary" type="button">保存</button><button id="deck-new" class="btn-secondary" type="button">新規</button><button id="deck-delete" class="text-button danger-text" type="button">削除</button></div>
+          <div class="deck-build-row"><label class="preset-field">プリセット<select id="preset-select" aria-label="コンボプリセット"></select></label><button id="apply-preset" class="btn-secondary" type="button">読み込む</button><label>枚数<select id="deck-size" aria-label="ランダムデッキの枚数"><option value="20">20 枚</option><option value="30" selected>30 枚</option><option value="40">40 枚</option></select></label><button id="random-deck" class="btn-secondary" type="button">⤨ ランダム編成</button></div>
+        </div>
+        <div id="deck-summary" class="deck-summary"></div>
+        <div class="deck-workbench">
+          <aside class="deck-list-panel"><div class="section-caption"><h2>MY DECK <span id="deck-count">0 / 40</span></h2><button id="deck-clear" class="text-button" type="button">クリア</button></div><div id="deck-cards" class="deck-cards"><div class="empty-state"><p>カードをタップして追加</p></div></div></aside>
+          <div class="deck-library-panel"><div class="filterbar deck-filters"><label class="search-field"><svg><use href="#i-search"/></svg><input id="deck-search" type="search" placeholder="カードを探す" aria-label="デッキに加えるカードを検索"></label><select id="deck-theme" aria-label="デッキ用カードのテーマ"><option value="all">全テーマ</option></select><select id="deck-owned" aria-label="所持カードの絞り込み"><option value="owned">所持カード</option><option value="all">全カード</option></select></div><div id="deck-library" class="card-grid deck-library"></div><div id="deck-pager" class="pager" aria-label="デッキ用カードのページ"></div></div>
+        </div>
+        <details class="details-panel combo-panel"><summary><span>コンボレシピ</span><span class="details-chevron">⌄</span></summary><div id="combo-guides" class="combo-guides details-content"></div></details>
+      </section>
+
+      <section id="view-growth" class="view" aria-labelledby="growth-heading" hidden>
+        <div class="view-heading"><div><p class="eyebrow">THE AWAKENING</p><h1 id="growth-heading">術師の覚醒</h1></div><p class="heading-note">積み重ねた戦いが、次の力になる。</p></div>
+        <div id="growth-stats" class="growth-stats"></div>
+        <div class="section-caption"><h2>PERMANENT UPGRADES</h2><span>強化は次の対戦から</span></div>
+        <div id="growth-upgrades" class="growth-upgrades"></div>
+        <div class="panel save-panel"><div><p class="eyebrow">YOUR JOURNEY</p><h2>データの引き継ぎ</h2><p>別の端末でも、集めたカードと育成を続けられます。</p></div><div class="save-actions"><button id="export-save" class="btn-secondary" type="button">セーブを書き出す</button><button id="import-save" class="btn-secondary" type="button">セーブを読み込む</button><input id="import-file" type="file" accept="application/json,.json" hidden></div></div>
+      <div class="panel" id="pwa-panel"><h2>アプリとして使う</h2><p id="pwa-status" role="status">オフライン機能を確認中…</p><div class="pwa-actions"><button id="pwa-install" class="btn-primary" type="button">ホーム画面に追加</button><button id="pwa-update" class="btn-secondary" type="button" hidden>更新版を適用</button></div><p id="pwa-help" hidden>iPhone / iPad：Safariの共有メニューから「ホーム画面に追加」。Android / PC：ブラウザのメニューからアプリをインストール。</p></div></section>
+    </main>
+  </div>
+
+  <dialog id="modal" class="modal" aria-labelledby="modal-title"><div class="modal-header"><h2 id="modal-title">カード詳細</h2><button id="modal-close" type="button" class="icon-button" aria-label="閉じる"><svg><use href="#i-close"/></svg></button></div><div id="modal-body" class="modal-body"></div><div id="modal-actions" class="modal-actions"></div></dialog>
+  <div id="toast" class="toast" role="status"></div>
+  <div id="sr-live" class="sr-only" role="status" aria-live="polite"></div>
+  <noscript><div class="noscript-notice">このゲームを遊ぶには、ブラウザでJavaScriptを有効にしてください。</div></noscript>
+  <!--SCRIPTS-->
+<!--PWA--></body>
+</html>

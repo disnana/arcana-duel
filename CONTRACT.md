@@ -1,0 +1,64 @@
+# ARCANA DUEL 4,000 card API
+
+New card files are standalone JS fragments concatenated after original 112 definitions. Register each with:
+`N(name, icon, cost, type, shortDescription, (a,b)=>{...}, {theme,rarity,role,tags})`.
+`a` user, `b` foe. Types constants A attack, D defense, B buff, S spell, X special (exhaust on use), U curse, R rule.
+rarity `normal|rare|epic|legend`. role `setup|payoff|support`. Japanese descriptions <=80 characters preferred, precise integers/conditions/caps. Unique names, no numerical recolors. All new cards immediately usable in sandbox/trial, owned cards used for progression.
+
+State: hp,max,shield,power,armor,poison,regen,weak,vuln,focus,reflect,boost,guard,forceGuard,debt,tax,freeze,bomb,loss,played,startHP,energy,cap,heat,frost,charge,omen,minions,rift,combo,healed,damageTaken,discarded,exiled,drawn,prevCost,lastType,last,hand,deck,discard,exile. `played` is cards already played this turn (current excluded); `combo` is number of consecutive same-type previous cards. `damageTaken`, `healed`, `discarded`, `exiled`, `drawn` are THIS TURN. `loss` is legacy cumulative ledger. `prevCost=-1` before first play. `lastType=''` before first play. Hand limit 9. Mana cap20. Cards arrays hold integer card IDs. hp integer capped max. All non-HP numbers clamp 0..999, power0..200. New resources: heat at own start deals floor(heat/2) true damage to self then heat=floor(heat/2); frost at own start reduces mana by min(3,floor(frost/3)), then frost=max(0,frost-3); charge no innate effect; omen no innate effect; minions at own turn END deal count*2 normal attack WITHOUT power/focus bonuses then minions decreases1 (cap12); rift no innate effect. Enemies use same resources.
+
+Helpers:
+- `hit(a,b,n,pierce=false)` normal attack incl power/focus/weak/vuln and shield, guard/reflect. returns HP loss.
+- `force(target,n)` fixed true damage ignores shield/reflect/ordinary guard; forceGuard may prevent death. returns HP loss.
+- `hurt(target,n)` direct non-attack damage, ordinary guard applies.
+- `heal(a,n)` normal heal; legacy invertHeal sends full requested heal to foe as true damage; overheal converts overflow to shield. returns actual heal.
+- `setHP(a,n)` clamp hp and fire HP loss hooks, no guard (HP rewrite). No resurrection once hp0 during a card except explicit rewind allowed if card says so; calls below handle.
+- `draw(a,n)`: draw up to hand9, recycle discard only when deck empty, cannot draw resolving card.
+- `mana(a,n)`: add/subtract clamp0..20.
+- `gain(a,key,n)`: add resource/status clamp; can use direct += except hp,energy.
+- `spend(a,key,n)`: remove min(current,n), return removed.
+- `toss(a,n,exhaust=false)`: discard/exile LEFTMOST n hand cards, return count, triggers hooks. Current resolving card already removed.
+- `mill(a,n,exhaust=false)`: discard/exile TOP n deck (array end), no reshuffle, return count, triggers hooks.
+- `recover(a,n,from='discard')`: take last n from discard/exile to hand up to9. returns count.
+- `peekCard(a)`: ID of next draw or null, does not reshuffle.
+- `rule(a,event,effect,n,target='self')`: battle-long event rule; same event/effect/target refreshes to max n, never stacks. events start,end,hurt,heal,draw,discard,exile,attack,card. effect shield,power,poison,heat,frost,charge,omen,minions,rift,mana,heal,force. target self/enemy. A trigger activates once per primary event (hurt once per hit, discard/exile once per card). Trigger effects do NOT trigger further rules; prevents loops. No effect on HP rewrite increases except actual heal. Rules clear on 世界の再起動.
+- `other(a)` get opponent. `log(text)` safe combat log. `rand()` seeded random [0,1) for effects. `cards` global catalog, each has id/name/cost/type/rarity/theme.
+
+Avoid changing max HP, deck identity, global state or UI directly. Avoid new fields beyond this contract, unless coordinate with root. Explicitly state if spending resource; state threshold timing '支払い後' for energy. End of card determines winner including simultaneous death. Multi-hit loops stop when either fighter dead. Builtin summon hit also must stop if actor died.
+
+Architecture modules: legacy-cards.js (root), cards-a.js (agent A IDs112..255), cards-b.js (agent B IDs256..399), engine.js, persistence.js, app.js, shell.html and styles.css. No external dependencies, offline single HTML build.
+
+
+## Expansion and retained hands
+
+The original card IDs remain 0–399. `cards-expansion.js` appends IDs 400–3999 in core order, then aspect order. Both orders are persistence contracts. Cards expose `aspect`, `aspectLabel`, `coreKey`, `coreName`, `baseDescription`, `comboHint`, and `triggerNote`.
+
+`HOLD_LIMIT = 2`. `toggleHold(a, index)`, `isHeld(a, index)`, and `heldCount(a)` manage individual card occurrences. `isCarried(a, index)` identifies a card carried from the previous turn. Inside a card effect, `wasRetained(a, id?)` checks that exact occurrence. Removal remaps marks; recovered or duplicated cards start fresh.
+
+At turn end, keep chosen cards and discard the others in order. At turn start, clear selections, mark carried cards as mature, and refill to five minus freeze. Forced discard and exile ignore holds. `finish(e)` chooses CPU holds automatically. `chooseAIHolds` does not mutate live state or random numbers.
+
+## Tactical actions
+
+Load order: legacy-cards, engine, summons, cards-a, cards-b, cards-expansion, persistence, strategy-ui, app.
+
+`tacticalDrawCost(a)` returns 1, 2, 3, then null. `canTacticalDraw(a)` checks phase, energy, hand space, and draw sources. `tacticalDraw(a)` spends the cost and draws one card, up to three times per own turn. It does not count as playing a card.
+
+`canMulligan()` and `mulligan(indices)` allow one exchange of one or two cards on the initial player turn, before playing a card or using tactical draw. Draw replacements before returning the selected cards to the bottom of the deck.
+
+`predictEnemyIntent()` simulates turn end, enemy turn start, and the first AI action on a copy. It returns `{kind: 'card'|'draw'|'end'|'terminal', id?, name, icon, desc}`. Predictions must preserve live state, references, logs, and RNG.
+
+## Five summon races
+
+`SUMMON_RACES` contains spirit, beast, undead, machine, and dragon, each with name/icon/description. Fighter `tribes` counts sum to `minions`, capped at 12. Unspecified minions are beasts. Use `summon`, `summonCount`, `sacrifice`, `setSacrificePriority`, and `syncSummons`.
+
+Generic `gain(a, 'minions', n)` summons beasts. Generic `spend` sacrifices the preferred race first. For race-only costs, cap n at that race's count before `sacrifice(a, n, race)`, because a preference otherwise falls back to other races.
+
+End effects per creature: spirit heals 1 and grants omen 1; beast attacks for 2; undead attacks for 1; machine grants shield 3; dragon attacks for 4 and adds heat 1 to itself. Resolve in that order, stopping on defeat. Then one creature returns. Return is not sacrifice. Sacrificing an undead grants rift 2 and shield 2. Unit attacks do not inherit power/focus. Spirit healing is one aggregated event.
+
+## Saves and acquisition
+
+`SAVE_KEY = 'arcana-nexus-4000-v2'` stores format `arcana4000`, version 2. Import older saves without removing their existing localStorage keys. Preserve original ownership and deck card IDs.
+
+Economic values live in `ECONOMY`. `gachaDraw(count, banner, random, set)` accepts all/original/expansion. Pity is shared across sets. Use `getPendingReward` and `claimBattleCard` for the saved victory choice. Unclaimed rewards block the next reward battle, but not a trial.
+
+Construction kits use `preset.id || preset.theme` as the unique claim key. Five race presets share `theme = 'summon'`, so do not use theme alone for their identity.

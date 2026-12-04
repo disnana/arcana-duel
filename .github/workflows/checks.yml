@@ -1,0 +1,20 @@
+name: Game checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check generated PWA matches its sources
+        run: python3 build.py --check
+      - name: Verify cards, saves, strategy, UI logic and PWA lifecycle
+        run: node --test test/*.test.cjs

@@ -1,0 +1,96 @@
+'use strict';
+const THEMES = {
+ poison:{name:'毒の錬金',icon:'🧪',color:'#83cba7',hint:'毒を育て、回復と火力へ変える'},
+ debt:{name:'禁断金融',icon:'⚖️',color:'#e1bf78',hint:'未来の代償を今の資源に変える'},
+ blood:{name:'血の契約',icon:'🩸',color:'#ee8a9e',hint:'失ったHPが切り札になる'},
+ bomb:{name:'爆弾郵便',icon:'💣',color:'#f5aa7c',hint:'時限式の代償を押し付ける'},
+ shield:{name:'要塞反転',icon:'🛡️',color:'#8cb9e5',hint:'守りを蓄え、一気に攻撃へ'},
+ grave:{name:'忘却書庫',icon:'🪦',color:'#baa3e6',hint:'捨て札と除外を使い分ける'},
+ chain:{name:'連鎖術式',icon:'🔗',color:'#f0a6cd',hint:'順番と手札の枚数で変化する'},
+ heal:{name:'生命の反転',icon:'🌿',color:'#96d2af',hint:'回復の行き先を変えて戦う'},
+ heat:{name:'過熱機関',icon:'🔥',color:'#f29b76',hint:'危険な熱を燃料として使う'},
+ frost:{name:'氷結演算',icon:'❄️',color:'#8cd3e4',hint:'凍結を抱えて変換する'},
+ charge:{name:'蓄電実験',icon:'⚡',color:'#ead381',hint:'充電と放電のタイミングが鍵'},
+ omen:{name:'予言書',icon:'🔮',color:'#bda5f3',hint:'予兆を積み、未来の手を読む'},
+ summon:{name:'幻獣契約',icon:'🦊',color:'#b8d58d',hint:'使い魔を育て、生贄にもする'},
+ rift:{name:'次元裂傷',icon:'🌀',color:'#9baaf4',hint:'裂隙と除外カードを操る'},
+ numeric:{name:'数理改竄',icon:'➗',color:'#d5b0df',hint:'HPの桁・偶奇・条件を操作'},
+ energy:{name:'魔力経済',icon:'✦',color:'#a6bbff',hint:'貯める・使い切る・持ち越す'}
+};
+const RARITIES={normal:{name:'N',label:'ノーマル',dust:10,craft:60,rate:50},rare:{name:'R',label:'レア',dust:25,craft:150,rate:30},epic:{name:'SR',label:'スーパーレア',dust:60,craft:360,rate:15},legend:{name:'UR',label:'ウルトラレア',dust:150,craft:900,rate:5}};
+const TYPE_NAMES=['攻撃','防御','強化','スペル','特殊','呪い','法則'];
+const HOLD_LIMIT=2;
+const BASE_DECK=[0,1,3,4,7,8,9,13,15,18,20,24,25,30,31,33,34,42,48,49,50,51,52,53,54,55,56,57,58,60,61,62,63,64,65,66,67,68,76,79];
+let battle=null,p=null,e=null;
+let hookDepth=0, simulation=false;
+const clamp=(n,lo=0,hi=999)=>Math.max(lo,Math.min(hi,Math.floor(Number.isFinite(Number(n))?Number(n):0)));
+const copy=x=>JSON.parse(JSON.stringify(x));
+function N(name,icon,cost,type,desc,fx,meta){cards.push({id:cards.length,name,icon,cost,type,desc,fx,...meta,newCard:true});}
+function rand(){if(!battle)return Math.random(); let x=battle.rng>>>0;x^=x<<13;x^=x>>>17;x^=x<<5;battle.rng=x>>>0;return (x>>>0)/4294967296;}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+function log(s){if(battle&&!simulation){battle.logs.push(String(s));if(battle.logs.length>90)battle.logs.shift();}}
+function other(a){return a===p?e:p;}
+function fighter(name,deck){return {name,max:60,hp:60,power:0,armor:0,shield:0,energy:0,cap:0,
+ poison:0,regen:0,weak:0,vuln:0,focus:0,reflect:0,boost:0,guard:0,forceGuard:0,debt:0,tax:0,freeze:0,bomb:0,
+ antidote:0,masochism:0,insurance:0,weakGift:0,vulnGift:0,recycle:0,invertHeal:0,crown:0,
+ ledger:0,loss:0,interest:0,overheal:0,toxicArmor:0,bank:0,
+ heat:0,frost:0,charge:0,omen:0,minions:0,rift:0,combo:0,played:0,healed:0,damageTaken:0,discarded:0,exiled:0,drawn:0,refills:0,
+ prevCost:-1,lastType:'',last:null,startHP:60,rules:[],turns:0,
+ deck:shuffle([...(deck||BASE_DECK)]),hand:[],discard:[],exile:[],held:[],carried:[],pendingRetained:[],resolvingRetained:null,
+ tribes:{spirit:0,beast:0,undead:0,machine:0,dragon:0},sacrificePriority:'beast'};}
+// Track positions, not card IDs: a copied card is a separate occurrence.
+function handMarks(a,marks){return [...new Set((Array.isArray(marks)?marks:[]).filter(i=>Number.isInteger(i)&&i>=0&&i<a.hand.length))].sort((x,y)=>x-y).slice(0,HOLD_LIMIT);}
+function isHeld(a,index){return handMarks(a,a.held).includes(index);}
+function heldCount(a){return handMarks(a,a.held).length;}
+function isCarried(a,index){return handMarks(a,a.carried).includes(index);}
+function wasRetained(a,id){return Number.isInteger(a.resolvingRetained)&&(id===undefined||a.resolvingRetained===id);}
+function toggleHold(a,index){if(!battle||battle.phase==='done'||a.hp<=0||(a===p?battle.phase!=='player':a===e?battle.phase!=='cpu':true)||!Number.isInteger(index)||index<0||index>=a.hand.length)return false;const marks=handMarks(a,a.held),at=marks.indexOf(index);if(at>=0)marks.splice(at,1);else{if(marks.length>=HOLD_LIMIT)return false;marks.push(index);}a.held=marks.sort((x,y)=>x-y);return true;}
+function removeHand(a,index,count=1){const amount=Math.min(Math.max(0,Math.floor(count)),Math.max(0,a.hand.length-index));if(!Number.isInteger(index)||index<0||!amount)return[];for(const key of ['held','carried','pendingRetained'])a[key]=handMarks(a,a[key]).filter(i=>i<index||i>=index+amount).map(i=>i<index?i:i-amount);return a.hand.splice(index,amount);}
+function mana(a,n){a.energy=clamp(a.energy+n,0,20);return a.energy;}
+function gain(a,key,n){if(key==='mana'||key==='energy')return mana(a,n);if(key==='hp')return heal(a,n);if(key==='minions'&&typeof summon==='function'){if(n>=0)summon(a,'beast',n);else{a.minions=clamp(a.minions+n,0,12);syncSummons(a);}return a.minions;}a[key]=clamp((a[key]||0)+n,0,key==='minions'?12:key==='power'?200:999);return a[key];}
+function spend(a,key,n){if(key==='minions'&&typeof sacrifice==='function')return sacrifice(a,n);const value=Math.min(a[key]||0,clamp(n));a[key]=Math.max(0,(a[key]||0)-value);return value;}
+function rule(a,event,effect,n,target='self'){const found=a.rules.find(x=>x.event===event&&x.effect===effect&&x.target===target);if(found)found.n=Math.max(found.n,n);else a.rules.push({event,effect,n:clamp(n),target});}
+function trigger(a,event){if(hookDepth||!a.hp)return;hookDepth++;try{for(const r of [...a.rules]){if(r.event!==event)continue;const target=r.target==='enemy'?other(a):a;if(!target||!target.hp)continue;if(r.effect==='force')force(target,r.n);else if(r.effect==='heal')heal(target,r.n);else gain(target,r.effect,r.n);}}finally{hookDepth--;}}
+function lost(a,old){if(a.hp>=old)return;const amount=old-a.hp;a.damageTaken+=amount;if(a.ledger)a.loss+=amount;if(a.masochism)gain(a,'power',1);if(a.insurance)gain(a,'shield',4);trigger(a,'hurt');}
+function setHP(a,n){if(a.hp<=0)return 0;const old=a.hp;a.hp=clamp(n,0,a.max);lost(a,old);return old-a.hp;}
+function force(a,n){n=clamp(n,0,1e9);if(!a.hp||!n)return 0;const old=a.hp;a.hp=Math.max(0,a.hp-n);if(a.hp===0&&a.forceGuard){a.forceGuard=0;a.hp=1;log(a.name+'：強制ダメージを耐えた');}lost(a,old);log(a.name+'に強制'+(old-a.hp));return old-a.hp;}
+function hurt(a,n){n=clamp(n,0,1e9);if(!a.hp||!n)return 0;const old=a.hp;a.hp=Math.max(0,a.hp-n);if(a.hp===0&&a.guard){a.guard=0;a.hp=1;log(a.name+'：不死鳥が発動');}lost(a,old);return old-a.hp;}
+function heal(a,n){n=clamp(n,0,1e9);if(!a.hp||!n)return 0;if(a.invertHeal){force(other(a),n);return 0;}const old=a.hp;if(a.overheal)gain(a,'shield',Math.max(0,a.hp+n-a.max));a.hp=Math.min(a.max,a.hp+n);const actual=a.hp-old;a.healed+=actual;if(actual)trigger(a,'heal');return actual;}
+function hit(a,b,n,pierce=false){if(!a.hp||!b.hp)return 0;n=Math.max(0,Math.floor(n+a.power+a.focus+(a.weak?(a.weakGift?6:-3):0)+(b.vuln?(b.vulnGift?-3:3):0)));a.focus=0;const block=pierce?0:Math.min(b.shield,n);b.shield-=block;const actual=hurt(b,n-block);log(b.name+'に'+actual+'ダメージ'+(block?'（盾 '+block+'）':''));if(b.reflect&&a.hp){const r=b.reflect;b.reflect=0;hurt(a,r);log('反射 '+r);}trigger(a,'attack');return actual;}
+function draw(a,n){let result=0;for(let k=0;k<clamp(n,0,99)&&a.hand.length<9;k++){if(!a.deck.length){if(!a.discard.length)break;a.deck=shuffle(a.discard);a.discard=[];log(a.name+'：捨て札を山札に戻した');}a.hand.push(a.deck.pop());a.drawn++;result++;trigger(a,'draw');}return result;}
+function tacticalDrawCost(a){if(!a)return null;const used=clamp(a.refills,0,3);return used<3?used+1:null;}
+function canTacticalDraw(a){const cost=tacticalDrawCost(a);return !!(battle&&a&&cost!==null&&a.hp>0&&other(a)?.hp>0&&(a===p&&battle.phase==='player'||a===e&&battle.phase==='cpu')&&a.hand.length<9&&a.energy>=cost&&(a.deck.length||a.discard.length));}
+function tacticalDraw(a){if(!canTacticalDraw(a))return false;const cost=tacticalDrawCost(a);mana(a,-cost);a.refills=clamp(a.refills,0,3)+1;log(a.name+'：魔力'+cost+'で手札を1枚補充');const result=draw(a,1);normalize(a);normalize(other(a));checkWinner();return result===1;}
+function canMulligan(){return !!(battle&&p&&e&&battle.phase==='player'&&battle.round===1&&p.turns===1&&p.played===0&&clamp(p.refills,0,3)===0&&!battle.mulliganUsed&&p.hp>0&&e.hp>0&&p.hand.length&&(p.deck.length||p.discard.length));}
+function mulligan(indices){if(!canMulligan()||!Array.isArray(indices)||indices.length<1||indices.length>2||new Set(indices).size!==indices.length||indices.some(i=>!Number.isInteger(i)||i<0||i>=p.hand.length)||p.deck.length+p.discard.length<indices.length)return false;const positions=[...indices].sort((x,y)=>x-y),returned=positions.map(i=>p.hand[i]);battle.mulliganUsed=true;for(const index of [...positions].reverse())removeHand(p,index);log('あなた：初手'+returned.length+'枚を交換');try{draw(p,returned.length);}finally{p.deck.unshift(...returned);}normalize(p);normalize(e);checkWinner();return true;}
+function toss(a,n,exhaust=false){const removed=removeHand(a,0,clamp(n,0,9));for(const id of removed){(exhaust?a.exile:a.discard).push(id);a[exhaust?'exiled':'discarded']++;trigger(a,exhaust?'exile':'discard');}return removed.length;}
+function mill(a,n,exhaust=false){const amount=Math.min(a.deck.length,clamp(n,0,999));const removed=amount?a.deck.splice(-amount):[];for(const id of removed){(exhaust?a.exile:a.discard).push(id);a[exhaust?'exiled':'discarded']++;trigger(a,exhaust?'exile':'discard');}return removed.length;}
+function recover(a,n,from='discard'){let amount=0;if(!['discard','exile'].includes(from))return 0;for(let k=0;k<clamp(n,0,99)&&a.hand.length<9&&a[from].length;k++){a.hand.push(a[from].pop());amount++;}return amount;}
+function peekCard(a){return a.deck.length?a.deck[a.deck.length-1]:null;}
+const RULE_FLAGS=['antidote','masochism','insurance','weakGift','vulnGift','recycle','invertHeal','crown','forceGuard','ledger','interest','overheal','toxicArmor','bank'];
+function resetEffects(a){for(const key of [...RULE_FLAGS,'shield','poison','power','armor','regen','weak','vuln','focus','reflect','boost','guard','debt','tax','freeze','loss','bomb','heat','frost','charge','omen','minions','rift'])a[key]=0;a.rules=[];if(typeof syncSummons==='function')syncSummons(a);else a.tribes={spirit:0,beast:0,undead:0,machine:0,dragon:0};}
+function normalize(a){a.hp=clamp(a.hp,0,a.max);for(const key of ['energy','shield','power','armor','poison','regen','weak','vuln','focus','reflect','boost','debt','tax','freeze','bomb','loss','heat','frost','charge','omen','minions','rift'])a[key]=clamp(a[key],0,key==='energy'?20:key==='minions'?12:key==='power'?200:999);if(typeof syncSummons==='function')syncSummons(a);}
+function checkWinner(){if(!battle||battle.phase==='done')return battle&&battle.phase==='done';if(p.hp>0&&e.hp>0)return false;battle.phase='done';battle.winner=p.hp===0&&e.hp===0?'draw':e.hp===0?'player':'enemy';log(battle.winner==='player'?'決闘に勝利':battle.winner==='enemy'?'決闘に敗北':'相打ち');return true;}
+function begin(a){a.carried=handMarks(a,a.pendingRetained);a.pendingRetained=[];a.held=[];a.resolvingRetained=null;a.turns++;a.played=0;a.combo=0;a.prevCost=-1;a.lastType='';a.healed=0;a.damageTaken=0;a.discarded=0;a.exiled=0;a.drawn=0;a.refills=0;a.startHP=a.hp;a.shield=a.armor+(a.toxicArmor?a.poison:0);a.reflect=0;
+ if(a.bomb){const n=a.bomb;a.bomb=0;force(a,n*10);if(checkWinner())return;}
+ if(a.debt){const n=a.debt;a.debt=0;if(a.interest)gain(a,'power',Math.floor(n/2));force(a,n);if(checkWinner())return;}
+ if(a.heat){const n=Math.floor(a.heat/2);a.heat=Math.floor(a.heat/2);force(a,n);if(checkWinner())return;}
+ if(a.poison){const n=a.poison;a.poison--;if(a.antidote)heal(a,n);else hurt(a,n);if(checkWinner())return;}
+ if(a.regen){heal(a,a.regen);a.regen--;if(checkWinner())return;}
+ const extra=a===p?battle.upgrades.energy:Math.min(4,Math.floor((battle.stage-1)/5));
+ a.cap=clamp(Math.min(7,battle.round+2)+extra+a.boost+(a.recycle?Math.min(3,Math.floor(a.discard.length/5)):0)+(a.crown&&a.hp<=10?3:0),0,20);
+ const frostTax=Math.min(3,Math.floor(a.frost/3));a.frost=Math.max(0,a.frost-3);a.energy=clamp(a.cap-a.tax-frostTax,0,20);a.boost=0;a.tax=0;if(a.crown&&a.hp<=10)gain(a,'shield',10);
+ trigger(a,'start');if(checkWinner())return;draw(a,Math.max(0,5-a.hand.length-a.freeze));a.freeze=0;normalize(a);checkWinner();
+}
+function finish(a){if(a.bank)a.boost+=Math.min(3,a.energy);trigger(a,'end');if(checkWinner())return;if(typeof resolveSummons==='function'){resolveSummons(a);if(checkWinner())return;}else if(a.minions>0&&a.hp&&other(a).hp){const b=other(a);const dmg=a.minions*2;const block=Math.min(b.shield,dmg);b.shield-=block;hurt(b,dmg-block);log(a.name+'の使い魔：'+(dmg-block)+'ダメージ');a.minions--;if(checkWinner())return;}if(a===e)a.held=chooseAIHolds(a,other(a));const keep=new Set(handMarks(a,a.held)),discarded=[];a.hand=a.hand.filter((id,index)=>{if(keep.has(index))return true;discarded.push(id);return false;});a.held=a.hand.map((_,i)=>i);a.pendingRetained=[...a.held];a.carried=[];for(const id of discarded){a.discard.push(id);a.discarded++;trigger(a,'discard');}if(a.hand.length)log(a.name+'：'+a.hand.length+'枚をキープ');if(a.weak)a.weak--;if(a.vuln)a.vuln--;}
+function canUse(a,id){const c=cards[id];return !!c&&a.hp>0&&c.cost<=a.energy&&!(id===42&&a.hp<9);}
+function use(a,b,index){if(battle?.phase==='done')return false;const id=a.hand[index],c=cards[id];if(!canUse(a,id))return false;a.energy-=c.cost;const retained=isCarried(a,index);removeHand(a,index);a.resolvingRetained=retained?id:null;log(a.name+'：'+c.name);try{c.fx(a,b);}finally{a.resolvingRetained=null;}a.combo=a.lastType===c.type?a.combo+1:1;a.lastType=c.type;a.prevCost=c.cost;a.played++;a.last=id;
+ if(c.type===X){a.exile.push(id);a.exiled++;trigger(a,'exile');}else a.discard.push(id);
+ trigger(a,'card');normalize(a);normalize(b);checkWinner();return true;}
+function createBattle(deck,stage,upgrades,trial=false,enemyDeck=null,seed=null){battle={round:1,phase:'player',winner:null,rewarded:false,trial,stage:clamp(stage,1,9999),upgrades:{hp:0,power:0,shield:0,energy:0,...upgrades},rng:seed||((Date.now()^Math.floor(Math.random()*0xffffffff))>>>0)||1,logs:[],enemyTheme:Object.keys(THEMES)[(stage-1)%16],cpuActions:0,mulliganUsed:false};
+ p=fighter('あなた',deck);e=fighter('CPU',enemyDeck||BASE_DECK);p.max=p.hp=60+battle.upgrades.hp*3;p.power=battle.upgrades.power;p.armor=battle.upgrades.shield;e.max=e.hp=60+(stage-1)*6;e.power=Math.floor((stage-1)/3);e.armor=Math.floor((stage-1)/4);battle.p=p;battle.e=e;log(trial?'試運転開始（報酬なし）':'第'+stage+'層の決闘');begin(p);return battle;}
+function valueState(a,b){const pressure=a.antidote?-0.4:1.3;return a.hp*1.4-b.hp*1.5+Math.min(a.shield,35)*.38-Math.min(b.shield,35)*.35+a.power*2.0-b.power*1.5+a.armor*.9-b.armor*.8-a.poison*pressure+b.poison*(b.antidote?-.4:1.2)-a.debt*.75+b.debt*.8-a.bomb*6+b.bomb*6+a.energy*1.3+a.hand.length*1.7+a.rules.length*3+RULE_FLAGS.reduce((s,k)=>s+(a[k]?2:0),0)+a.charge*.35+a.omen*.5+a.rift*.4+a.minions*2.8-a.heat*.15+b.frost*.4;}
+function chooseAI(a=e,b=p){const original=battle,oldP=p,oldE=e,oldSimulation=simulation,oldHookDepth=hookDepth;const isPlayer=a===p,base=valueState(a,b);let best=null;for(let index=0;index<a.hand.length;index++){const id=a.hand[index];if(!canUse(a,id))continue;const clone=copy(original);battle=clone;p=clone.p;e=clone.e;const me=isPlayer?p:e,foe=isPlayer?e:p;simulation=true;let score=-1e6;try{use(me,foe,index);score=valueState(me,foe)-base;if(foe.hp===0&&me.hp>0)score+=100000;if(me.hp===0)score-=200000;if(cards[id].role==='setup'&&a.hand.some(i=>i!==id&&cards[i].theme===cards[id].theme&&cards[i].role==='payoff'))score+=6;score+=cards[id].type===R&&a.turns<4?2:0;}finally{simulation=oldSimulation;hookDepth=oldHookDepth;battle=original;p=oldP;e=oldE;}if(!best||score>best.score)best={index,id,score};}return best&&best.score>-5?best:null;}
+// Forecast the value of each remaining card next turn without touching live state.
+function chooseAIHolds(a=e,b=p){if(!battle||!a.hp||!a.hand.length)return[];const original=battle,oldP=p,oldE=e,oldSimulation=simulation,oldHookDepth=hookDepth,isPlayer=a===p;const ranked=[];for(let index=0;index<a.hand.length;index++){const id=a.hand[index],c=cards[id];if(!c)continue;const clone=copy(original);battle=clone;p=clone.p;e=clone.e;const me=isPlayer?p:e,foe=isPlayer?e:p;simulation=true;let score=-Infinity;try{battle.phase=isPlayer?'player':'cpu';const extra=isPlayer?battle.upgrades.energy:Math.min(4,Math.floor((battle.stage-1)/5));me.energy=clamp(Math.min(7,battle.round+3)+extra+me.boost-me.tax-Math.min(3,Math.floor(me.frost/3)),0,20);me.cap=me.energy;me.carried=[index];me.played=0;me.combo=0;me.prevCost=-1;me.lastType='';me.healed=0;me.damageTaken=0;me.discarded=0;me.exiled=0;me.drawn=0;me.startHP=me.hp;const before=valueState(me,foe);if(canUse(me,id)){use(me,foe,index);score=valueState(me,foe)-before;if(foe.hp===0&&me.hp>0)score+=100000;if(me.hp===0)score=-Infinity;if(c.role==='setup'&&a.hand.some((otherId,j)=>j!==index&&cards[otherId]?.theme===c.theme&&cards[otherId]?.role==='payoff'))score+=5;if(c.role==='payoff'&&a.hand.some((otherId,j)=>j!==index&&cards[otherId]?.theme===c.theme&&cards[otherId]?.role==='setup'))score+=3;}else if(c.cost<=me.energy+1&&c.role==='payoff')score=1;}finally{simulation=oldSimulation;hookDepth=oldHookDepth;battle=original;p=oldP;e=oldE;}if(score>0)ranked.push({index,score});}return ranked.sort((x,y)=>y.score-x.score||x.index-y.index).slice(0,HOLD_LIMIT).map(x=>x.index).sort((x,y)=>x-y);}
+function predictEnemyIntent(){if(!battle||battle.phase!=='player'||!p||!e)return null;const original=battle,oldP=p,oldE=e,oldSimulation=simulation,oldHookDepth=hookDepth;try{battle=copy(original);p=battle.p;e=battle.e;simulation=true;hookDepth=0;battle.phase='cpu';finish(p);if(!checkWinner()){begin(e);checkWinner();}if(battle.phase==='done')return{kind:'terminal',name:battle.winner==='player'?'決着予測：あなたの勝利':battle.winner==='enemy'?'決着予測：相手の勝利':'決着予測：相打ち',icon:'⚑',desc:'ターン終了・開始時の効果で、相手の行動前に決着します。'};const move=chooseAI(e,p);if(move){const c=cards[move.id];return{kind:'card',id:c.id,name:c.name,icon:c.icon,desc:c.desc};}if(canTacticalDraw(e))return{kind:'draw',name:'手札補充',icon:'↻',desc:'魔力'+tacticalDrawCost(e)+'を使って手札を1枚補充します。'};return{kind:'end',name:'ターン終了',icon:'⌛',desc:'現在の盤面では札を使わずターンを終える見込みです。'};}finally{simulation=oldSimulation;hookDepth=oldHookDepth;battle=original;p=oldP;e=oldE;}}

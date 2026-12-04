@@ -1,0 +1,213 @@
+// DOM contract tests. Deliberately not a substitute for browser layout tests.
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+const root=path.resolve(__dirname,'..'),shell=fs.readFileSync(path.join(root,'src/shell.html'),'utf8');
+class Element {
+ constructor(tag='div',id='',attrs=''){this.tagName=tag.toUpperCase();this.id=id;this.attrs={};this.listeners={};this.children=[];this.value='';this.style={};this.scrollLeft=0;this.hidden=/\bhidden\b/.test(attrs);this.open=false;this.textContent='';this._html='';this.disabled=/\bdisabled\b/.test(attrs);this.dataset={};this.scrollCalls=[];const classes=new Set();this.classList={add:(...a)=>a.forEach(x=>classes.add(x)),remove:(...a)=>a.forEach(x=>classes.delete(x)),toggle:(x,on)=>{if(on??!classes.has(x))classes.add(x);else classes.delete(x)},contains:x=>classes.has(x)};for(const [,key,val] of attrs.matchAll(/([\w-]+)="([^"]*)"/g)){this.attrs[key]=val;if(key.startsWith('data-'))this.dataset[key.slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]=val;}}
+ set innerHTML(x){this._html=String(x);if(this.tagName==='SELECT'){const opts=[...this._html.matchAll(/<option\b([^>]*)>(.*?)<\/option>/gs)];const selected=opts.find(o=>/\bselected\b/.test(o[1]))||opts[0];if(selected)this.value=(selected[1].match(/value="([^"]*)"/)||[])[1]??selected[2];}if(!x)this.children=[];}
+ get innerHTML(){return this._html;}
+ setAttribute(k,v){this.attrs[k]=String(v)}
+ addEventListener(k,fn){(this.listeners[k]??=[]).push(fn)}
+ append(x){this.children.push(x)}prepend(x){this.children.unshift(x)}remove(){}scrollIntoView(options){this.scrollCalls.push(options)}
+ closest(selector){return selector==='button'&&this.tagName==='BUTTON'?this:null}
+ showModal(){this.open=true}close(){this.open=false}
+ click(){if(this.disabled)return;for(const fn of this.listeners.click||[])fn({target:this,preventDefault(){}})}
+ getBoundingClientRect(){return {left:0,right:800,top:0,bottom:600}}
+}
+function env(options={}){
+ const ids=new Map(),nav=[];for(const [,tag,attrs] of shell.matchAll(/<([a-zA-Z][\w-]*)\b([^>]*)>/g)){const id=(attrs.match(/\bid="([^"]*)"/)||[])[1];const el=new Element(tag,id||'',attrs);if(id)ids.set(id,el);if(el.dataset.view)nav.push(el);}
+ ids.get('deck-size').value='30';
+ const document={documentElement:new Element('html'),body:new Element('body'),listeners:{},getElementById:id=>{if(!ids.has(id))throw Error('Missing ID '+id);return ids.get(id)},createElement:tag=>new Element(tag),querySelector:s=>s==='main'?ids.get('main-content'):null,querySelectorAll:s=>s==='[data-view]'?nav:s==='[id^="view-"]'?[...ids.values()].filter(el=>el.id.startsWith('view-')):[],addEventListener(k,fn){(this.listeners[k]??=[]).push(fn)}};
+ const storage=new Map(Object.entries(options.storage||{}));const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>{if(options.deny)throw Error('Storage denied');storage.set(k,v)}};
+ const errs=[];const context=vm.createContext({console:{log(){},warn(){},error:e=>errs.push(e.message)},document,localStorage,crypto:require('node:crypto').webcrypto,Blob,URL:{createObjectURL:()=> 'blob:fixture',revokeObjectURL(){}},setTimeout:(fn,delay)=>delay>1000?0:setTimeout(fn,0),clearTimeout,Math,Date,window:{localStorage,innerHeight:options.height,matchMedia:q=>({matches:q.includes('prefers-color-scheme')?options.dark!==false:q.includes('max-width')?!!options.mobile:false,addEventListener(){}}),addEventListener(){}}});
+ if(options.deny)Object.defineProperty(context.window,'localStorage',{get(){throw Error('Storage denied')}});
+ const source=['legacy-cards.js','engine.js','summons.js','cards-a.js','cards-b.js','cards-expansion.js','persistence.js','strategy-ui.js','app.js'].map(f=>fs.readFileSync(path.join(root,'src',f),'utf8')).join('\n');vm.runInContext(source,context);return {context,ids,errs,storage,run:s=>vm.runInContext(s,context),clickDynamic(host,attribute,value){const match=[...ids.get(host).innerHTML.matchAll(/<button\b([^>]*)>/g)].map(m=>new Element('button','',m[1])).find(el=>el.attrs[attribute]===String(value));assert.ok(match,'Missing button '+attribute+'='+value+' in '+host);if(!match.disabled)for(const fn of document.listeners.click||[])fn({target:match,preventDefault(){}});return match;}};
+}
+(async()=>{const results=[];const test=async(name,fn)=>{await fn();results.push(name);console.log('PASS',name)};
+ await test('app boot initializes 4,000 cards, one view and fixed nine hand slots',()=>{const x=env();assert.deepEqual(x.errs,[]);assert.equal(x.run('cards.length'),4000);assert.equal((x.ids.get('hand').innerHTML.match(/data-hand-index/g)||[]).length,5);assert.equal((x.ids.get('hand').innerHTML.match(/hand-placeholder/g)||[]).length,4);assert.equal(x.ids.get('hand-count').textContent,'5 / 9枚')});
+ await test('storage denied still boots a playable battle and exposes save limitation',()=>{const x=env({deny:true});assert.deepEqual(x.errs,[]);assert.equal(x.run('storageOK'),false);assert.equal(x.run('battle.phase'),'player');assert.equal(x.ids.get('save-status').textContent,'保存不可')});
+ await test('every navigation view renders its content without DOM errors',()=>{const x=env();for(const v of ['collection','gacha','decks','growth','battle'])x.run(`showView('${v}')`);assert.deepEqual(x.errs,[]);assert.equal([...x.ids.values()].filter(el=>el.id.startsWith('view-')&&!el.hidden).length,1);assert.ok(x.ids.get('growth-upgrades').innerHTML.includes('data-upgrade'))});
+ await test('select then play executes one card; inspection is not immediate use',()=>{const x=env();x.run('p.hand=[0,7];p.energy=3;selectedHand=0;renderBattle()');assert.equal(x.ids.get('selected-name').textContent,'炎の斬撃');assert.equal(x.run('e.hp'),60);x.ids.get('play-card').click();assert.equal(x.run('e.hp'),54);assert.equal(x.run('p.energy'),2);assert.equal(x.run('p.hand.length'),1);assert.equal(x.run('selectedHand'),-1);x.ids.get('play-card').click();assert.equal(x.run('p.hand.length'),1);assert.equal((x.ids.get('hand').innerHTML.match(/hand-placeholder/g)||[]).length,8)});
+ await test('all 4,000 cards can open detail dialogs, including crafting and guide matches',()=>{const x=env();x.run("for(let i=0;i<4000;i++)cardDetail(i)");assert.equal(x.ids.get('modal').open,true);assert.ok(x.ids.get('modal-body').innerHTML.includes('NO.4000'))});
+ await test('collection search, ownership/theme filters and pagination execute',()=>{const x=env();x.run("showView('collection')");assert.equal((x.ids.get('collection-grid').innerHTML.match(/data-inspect/g)||[]).length,24);x.ids.get('owned-filter').value='new';x.run('renderCollection()');assert.ok(x.ids.get('collection-pager').innerHTML.includes('3600枚'));x.ids.get('theme-filter').value='heat';x.run('renderCollection()');assert.equal((x.ids.get('collection-grid').innerHTML.match(/data-inspect/g)||[]).length,24);assert.ok(x.ids.get('collection-pager').innerHTML.includes('225枚'));x.ids.get('owned-filter').value='all';x.ids.get('collection-search').value='炉心点火';x.run('renderCollection()');assert.equal((x.ids.get('collection-grid').innerHTML.match(/data-inspect/g)||[]).length,1)});
+ await test('deck editor creates slot, applies preset, saves name and trial uses unowned cards',()=>{const x=env();x.run("showView('decks');newDeck();applyPreset()");assert.equal(x.run('profile.decks.length'),2);assert.equal(x.run('draft.length'),30);x.ids.get('deck-name').value='毒コンボ <test>';x.run('saveDraft()');assert.ok(x.ids.get('deck-slot-select').innerHTML.includes('&lt;test&gt;'));assert.equal(x.run('draftDirty'),false);x.run('startGame([...draft],true)');assert.equal(x.run('battle.trial'),true);assert.equal(x.run('battle.phase'),'player')});
+ await test('random decks contain only owned cards and activate for next battle',()=>{const x=env();x.run("showView('decks');newDeck();randomDeck();saveDraft(true)");assert.equal(x.run('draft.some(id=>!isOwned(id))'),false);assert.equal(x.run('profile.activeDeck===editingSlot'),true);x.run('startGame()');assert.equal(x.run('p.deck.length+p.hand.length'),30)});
+ await test('switching slots preserves cached unsaved work',()=>{const x=env();x.run("showView('decks');newDeck();draft=[0,1,2];draftName='未保存の案';draftDirty=true;const second=editingSlot;loadDraft('deck-1');loadDraft(second)");assert.equal(x.run('draftName'),'未保存の案');assert.equal(x.run('draft.length'),3);assert.equal(x.run('draftDirty'),true)});
+ await test('single and ten summons update UI currency and render all results',async()=>{const x=env();x.run("showView('gacha')");await x.run('pull(10)');assert.equal(x.run('profile.gems'),1500);assert.equal((x.ids.get('gacha-results').innerHTML.match(/class="pull-result/g)||[]).length,10);await x.run('pull(1)');assert.equal(x.run('profile.gems'),1400);assert.equal(x.run('pullBusy'),false)});
+ await test('in-flight enemy turn is cancelled safely when starting a new battle',async()=>{const x=env();const pending=x.run('endPlayerTurn()');x.run('startGame();const fresh=JSON.stringify(battle)');await pending;assert.equal(x.run('JSON.stringify(battle)===fresh'),true);assert.equal(x.run('battle.phase'),'player')});
+ await test('battle finish awards once and a trial finish awards nothing',()=>{const x=env();x.run("e.hp=0;checkWinner();renderBattle();renderBattle()");assert.equal(x.run('profile.wins'),1);assert.equal(x.run('profile.points'),2);x.run('startGame([...BASE_DECK],true);e.hp=0;checkWinner();renderBattle()');assert.equal(x.run('profile.wins'),1);assert.ok(x.ids.get('battle-result').innerHTML.includes('報酬なし'))});
+ await test('legacy browser data migration survives full UI initialization',()=>{const x=env({storage:{'arcana-ascension-1':JSON.stringify({xp:900,stage:5,wins:4,points:7,hp:3,power:2,shield:1,energy:1,deck:Array.from({length:20},(_,i)=>i)})}});assert.deepEqual(x.errs,[]);assert.equal(x.run('profile.stage'),5);assert.equal(x.run('p.max'),69);assert.equal(x.run('profile.owned.length'),112);assert.equal(x.run('activeDeck().cards.length'),20)});
+
+ await test('failed deck save keeps dirty warning and never announces success',()=>{const x=env({deny:true});x.run("showView('decks');draftDirty=true;saveDraft()");assert.equal(x.run('draftDirty'),true);assert.ok(x.ids.get('toast').textContent.includes('保存できませんでした'))});
+ await test('legacy save import accepts a null default deck',async()=>{const x=env();await x.context.importSave({size:120,text:async()=>JSON.stringify({xp:200,stage:3,deck:null,hp:2})});assert.equal(x.ids.get('modal-title').textContent,'セーブを読み込みますか？');x.ids.get('modal-actions').children.at(-1).click();assert.equal(x.run('profile.stage'),3);assert.equal(x.run('p.max'),66)});
+ await test('empty battle renders a neutral disabled state after switching saves',()=>{const x=env();x.run("battle=null;p=null;e=null;refreshAll();showView('battle')");assert.equal(x.ids.get('php').textContent,'—');assert.equal(x.ids.get('end-turn').disabled,true);assert.equal(x.ids.get('play-card').disabled,true);assert.ok(x.ids.get('selected-desc').textContent.includes('デッキ工房'))});
+ await test('offscreen rewards refresh current summon controls and balance',()=>{const x=env();x.run("profile.gems=0;showView('gacha')");assert.equal(x.ids.get('pull-one').disabled,true);x.run('e.hp=0;checkWinner();renderBattle()');assert.equal(x.ids.get('pull-one').disabled,false);assert.equal(x.ids.get('gems').textContent,'610')});
+ await test('hold controls reflect exact selected occurrence and enforce two-card cap',()=>{const x=env();x.run('p.hand=[0,7,9];p.energy=3;selectedHand=0;renderBattle()');x.ids.get('hold-card').click();assert.equal(x.run('heldCount(p)'),1);assert.equal(x.ids.get('hold-card').attrs['aria-pressed'],'true');assert.ok(x.ids.get('hand').innerHTML.includes('is-held'));x.run('selectedHand=1;holdSelected();selectedHand=2;renderBattle()');assert.equal(x.ids.get('hold-card').disabled,true);assert.equal(x.ids.get('retain-count').textContent,'キープ 2 / 2');x.run('selectedHand=0;holdSelected()');assert.equal(x.run('heldCount(p)'),1);});
+ await test('light preference persists and overrides dark device setting',()=>{const x=env();x.ids.get('theme-mode').listeners.change[0]({target:{value:'light'}});assert.equal(x.run('profile.settings.theme'),'light');assert.equal(x.context.document.documentElement.dataset.theme,'light');const y=env({storage:Object.fromEntries(x.storage)});assert.equal(y.context.document.documentElement.dataset.theme,'light');assert.equal(y.ids.get('theme-mode').value,'light');});
+ await test('auto theme follows system preference on first launch',()=>{const x=env({dark:false});assert.equal(x.context.document.documentElement.dataset.theme,'light');assert.equal(x.run('profile.settings.theme'),'auto');});
+ await test('aspect filter finds 240 expanded cards per contract and original filter finds400',()=>{const x=env();x.run("showView('collection')");x.ids.get('aspect-filter').value=x.run('EXPANSION_ASPECTS[0].id');x.run('renderCollection()');assert.ok(x.ids.get('collection-pager').innerHTML.includes('240枚'));x.ids.get('aspect-filter').value='original';x.run('renderCollection()');assert.ok(x.ids.get('collection-pager').innerHTML.includes('400枚'));});
+ await test('gacha UI honors selected original and expansion sets',async()=>{const x=env();x.run('profile.gems=10000');x.ids.get('gacha-set').value='original';await x.run('pull(10)');assert.equal(x.run('lastPulls.every(r=>r.id>=112&&r.id<400)'),true);x.ids.get('gacha-set').value='expansion';await x.run('pull(10)');assert.equal(x.run('lastPulls.every(r=>r.id>=400&&r.id<4000)'),true);});
+
+ // Integration of the strategic controls uses rendered data attributes and delegated clicks.
+ await test('hand overview selects the exact card occurrence and never spends or plays it',()=>{
+  const x=env({mobile:true,height:640});
+  x.run('p.hand=[0,0,7];p.energy=3;selectedHand=-1;renderBattle();const beforeOverview=JSON.stringify(battle)');
+  x.ids.get('hand-overview').click();
+  assert.equal(x.ids.get('modal-title').textContent,'手札を一覧から選ぶ');
+  assert.equal((x.ids.get('modal-body').innerHTML.match(/data-overview-index=/g)||[]).length,3);
+  assert.ok(x.ids.get('modal-body').innerHTML.includes('data-card-id="0"'));
+  x.clickDynamic('modal-body','data-overview-index',1);
+  assert.equal(x.run('selectedHand'),1);
+  assert.equal(x.ids.get('modal').open,false);
+  assert.equal(x.ids.get('selected-name').textContent,'炎の斬撃');
+  assert.equal(x.run('JSON.stringify(battle)===beforeOverview'),true);
+  assert.equal(x.ids.get('selection').scrollCalls.length,1);
+ });
+ await test('stale overview selection refreshes the list instead of selecting a changed card',()=>{
+  const x=env();x.run('p.hand=[0,7];selectedHand=-1;renderBattle();showHandOverview();p.hand[0]=9');
+  x.clickDynamic('modal-body','data-overview-index',0);
+  assert.equal(x.run('selectedHand'),-1);
+  assert.equal(x.ids.get('modal').open,true);
+  assert.ok(x.ids.get('modal-body').innerHTML.includes('data-card-id="9"'));
+  assert.match(x.ids.get('toast').textContent,/手札が変わりました/);
+  assert.equal(x.run('p.played'),0);
+ });
+ await test('mulligan modal limits selection to two and exchanges only the confirmed positions',()=>{
+  const x=env();x.run('p.hand=[0,1,7,9,18];p.deck=[24,25,26];renderBattle()');
+  assert.equal(x.ids.get('mulligan').hidden,false);x.ids.get('mulligan').click();
+  assert.equal(x.ids.get('modal-actions').children.at(-1).disabled,true);
+  x.clickDynamic('modal-body','data-mulligan-index',0);
+  x.clickDynamic('modal-body','data-mulligan-index',1);
+  x.clickDynamic('modal-body','data-mulligan-index',2);
+  assert.equal(x.run('mulliganSelection.size'),2);
+  assert.equal(x.run('mulliganSelection.has(2)'),false);
+  assert.match(x.ids.get('toast').textContent,/2枚まで/);
+  x.clickDynamic('modal-body','data-mulligan-index',1);
+  x.clickDynamic('modal-body','data-mulligan-index',2);
+  assert.equal(x.ids.get('modal-actions').children.at(-1).disabled,false);
+  x.ids.get('modal-actions').children.at(-1).click();
+  assert.deepEqual(JSON.parse(x.run('JSON.stringify(p.hand)')),[1,9,18,26,25]);
+  assert.deepEqual(JSON.parse(x.run('JSON.stringify(p.deck)')),[0,7,24]);
+  assert.equal(x.run('p.energy'),3);assert.equal(x.run('p.played'),0);
+  assert.equal(x.run('battle.mulliganUsed'),true);assert.equal(x.run('selectedHand'),-1);
+  assert.equal(x.ids.get('mulligan').hidden,true);
+ });
+ await test('cancelling mulligan leaves the opening hand and opportunity intact',()=>{
+  const x=env();x.run('const beforeMulligan=JSON.stringify(battle)');
+  x.ids.get('mulligan').click();x.clickDynamic('modal-body','data-mulligan-index',0);
+  x.ids.get('modal-actions').children[0].click();
+  assert.equal(x.ids.get('modal').open,false);
+  assert.equal(x.run('JSON.stringify(battle)===beforeMulligan'),true);
+  assert.equal(x.run('canMulligan()'),true);
+ });
+ await test('empty hands can refill at costs one, two and three and stop after the third refill',()=>{
+  const x=env();x.run('p.hand=[];p.deck=[7,1,0];p.discard=[];p.energy=6;p.refills=0;renderBattle()');
+  assert.equal(x.ids.get('tactical-draw').disabled,false);
+  assert.equal(x.ids.get('tactical-draw').textContent,'補充 1✦');
+  for(const [spent,count,label] of [[1,1,'補充 2✦'],[3,2,'補充 3✦'],[6,3,'補充済み']]){
+   x.ids.get('tactical-draw').click();
+   assert.equal(x.run('p.energy'),6-spent);assert.equal(x.run('p.hand.length'),count);
+   assert.equal(x.ids.get('tactical-draw').textContent,label);
+  }
+  assert.deepEqual(JSON.parse(x.run('JSON.stringify(p.hand)')),[0,1,7]);
+  assert.equal(x.ids.get('tactical-draw').disabled,true);
+  x.ids.get('tactical-draw').click();assert.equal(x.run('p.hand.length'),3);
+ });
+ await test('enemy forecast display and inspection do not mutate either combatant or the RNG',()=>{
+  const x=env();x.run("summon(p,'dragon',2);p.poison=2;p.heat=3;renderBattle();const beforeIntent=JSON.stringify(battle),beforeProfileIntent=JSON.stringify(profile)");
+  assert.equal(x.ids.get('enemy-intent-detail').disabled,false);
+  assert.notEqual(x.ids.get('enemy-preview').textContent,'—');
+  x.ids.get('enemy-intent-detail').click();
+  assert.equal(x.ids.get('modal-title').textContent,'次の一手の予測');
+  assert.ok(x.ids.get('modal-body').innerHTML.includes('あなたの行動で予測も変わります'));
+  x.run('renderBattle();showEnemyIntent()');
+  assert.equal(x.run('JSON.stringify(battle)===beforeIntent'),true);
+  assert.equal(x.run('JSON.stringify(profile)===beforeProfileIntent'),true);
+ });
+ await test('victory offers persist before choice and the confirmed card can be claimed only once',()=>{
+  const x=env();x.run('e.hp=0;checkWinner();awardBattle(()=>0);renderBattle()');
+  const offers=JSON.parse(x.run('JSON.stringify(getPendingReward().offers)'));
+  assert.equal(offers.length,3);assert.equal(new Set(offers).size,3);
+  assert.deepEqual(JSON.parse(x.storage.get(x.run('SAVE_KEY'))).pendingReward.offers,offers);
+  x.clickDynamic('battle-result','data-action','claim-reward');
+  assert.equal(x.ids.get('modal-actions').children.at(-1).disabled,true);
+  assert.equal((x.ids.get('modal-body').innerHTML.match(/data-reward-choice=/g)||[]).length,3);
+  x.clickDynamic('modal-body','data-reward-choice',offers[1]);
+  assert.equal(x.run('isOwned('+offers[1]+')'),false);
+  assert.deepEqual(JSON.parse(x.run('JSON.stringify(getPendingReward().offers)')),offers);
+  const confirm=x.ids.get('modal-actions').children.at(-1);assert.equal(confirm.disabled,false);confirm.click();
+  assert.equal(x.run('isOwned('+offers[1]+')'),true);assert.equal(x.run('getPendingReward()'),null);
+  assert.equal(JSON.parse(x.storage.get(x.run('SAVE_KEY'))).pendingReward,null);
+  assert.equal(x.ids.get('claim-reward').hidden,true);
+  const owned=x.run('profile.owned.length'),dust=x.run('profile.dust');confirm.click();
+  assert.equal(x.run('profile.owned.length'),owned);assert.equal(x.run('profile.dust'),dust);
+  assert.equal(x.run('profile.wins'),1);
+ });
+ await test('next rewarded battle waits for a pending choice and continues exactly after claiming it',()=>{
+  const x=env();x.run('e.hp=0;checkWinner();awardBattle(()=>0);renderBattle();const finishedBattle=battle;startGame()');
+  assert.equal(x.run('battle===finishedBattle'),true);assert.equal(x.run('battle.phase'),'done');
+  assert.equal(x.ids.get('modal-title').textContent,'勝利のカード報酬');
+  const offer=x.run('getPendingReward().offers[0]');x.clickDynamic('modal-body','data-reward-choice',offer);
+  x.ids.get('modal-actions').children.at(-1).click();
+  assert.equal(x.run('getPendingReward()'),null);assert.equal(x.run('battle===finishedBattle'),false);
+  assert.equal(x.run('battle.phase'),'player');assert.equal(x.run('battle.stage'),2);
+  assert.equal(x.run('profile.wins'),1);
+ });
+ await test('trial battles remain available without consuming or replacing a pending victory choice',()=>{
+  const x=env();x.run('e.hp=0;checkWinner();awardBattle(()=>0);renderBattle();const pendingBeforeTrial=JSON.stringify(getPendingReward());startGame([...BASE_DECK],true)');
+  assert.equal(x.run('battle.trial'),true);assert.equal(x.run('battle.phase'),'player');
+  x.run('e.hp=0;checkWinner();renderBattle()');
+  assert.equal(x.run('JSON.stringify(getPendingReward())===pendingBeforeTrial'),true);
+  assert.equal(x.run('profile.wins'),1);
+ });
+ await test('a saved pending choice restores through full app boot before a new battle starts',()=>{
+  const x=env();x.run('e.hp=0;checkWinner();awardBattle(()=>0);renderBattle()');
+  const offers=JSON.parse(x.run('JSON.stringify(getPendingReward().offers)'));
+  const y=env({storage:Object.fromEntries(x.storage)});
+  assert.deepEqual(y.errs,[]);assert.equal(y.run('battle'),null);
+  assert.equal(y.ids.get('modal').open,true);
+  assert.deepEqual(JSON.parse(y.run('JSON.stringify(getPendingReward().offers)')),offers);
+  y.clickDynamic('modal-body','data-reward-choice',offers[2]);y.ids.get('modal-actions').children.at(-1).click();
+  assert.equal(y.run('getPendingReward()'),null);assert.equal(y.run('isOwned('+offers[2]+')'),true);
+  assert.equal(y.run('battle.phase'),'player');assert.equal(y.run('battle.stage'),2);assert.equal(y.run('profile.wins'),1);
+ });
+ await test('initial kit grants six cards and optionally creates a new 24-card deck without overwriting an existing draft',()=>{
+  const x=env();x.run("draftName='作業中の案';draft=[0,1,7];draftDirty=true;const originalDeck=JSON.stringify(profile.decks[0]);showView('gacha')");
+  assert.equal(x.ids.get('claim-kit').disabled,false);assert.match(x.ids.get('kit-available').textContent,/1回/);
+  x.ids.get('claim-kit').click();
+  assert.equal(x.run('profile.owned.length'),118);assert.equal(x.run('profile.claimedKits.length'),1);
+  assert.equal(x.run('profile.decks.length'),1);assert.equal(x.run('JSON.stringify(profile.decks[0])===originalDeck'),true);
+  assert.equal(x.ids.get('modal-title').textContent,'構築支援を受け取りました');
+  const saveDeck=x.ids.get('modal-actions').children.find(b=>b.textContent.includes('24枚'));assert.ok(saveDeck);saveDeck.click();
+  assert.equal(x.run('profile.decks.length'),2);assert.equal(x.run('activeDeck().cards.length'),24);
+  assert.equal(x.run('new Set(activeDeck().cards).size'),24);assert.equal(x.run('activeDeck().cards.every(isOwned)'),true);
+  assert.equal(x.run('JSON.stringify(profile.decks[0])===originalDeck'),true);
+  assert.equal(x.run("draftCache.get('deck-1').dirty"),true);assert.equal(x.run("draftCache.get('deck-1').name"),'作業中の案');
+  assert.equal(JSON.parse(x.storage.get(x.run('SAVE_KEY'))).decks.length,2);
+ });
+ await test('a full twelve-slot collection receives kit cards without changing any saved deck',()=>{
+  const x=env();x.run("profile.decks=Array.from({length:12},(_,i)=>({id:'deck-'+(i+1),name:'保存枠 '+(i+1),cards:[...BASE_DECK]}));profile.activeDeck='deck-1';const fullDecks=JSON.stringify(profile.decks);showView('gacha')");
+  x.ids.get('claim-kit').click();
+  assert.equal(x.run('profile.owned.length'),118);assert.equal(x.run('profile.decks.length'),12);
+  assert.equal(x.run('JSON.stringify(profile.decks)===fullDecks'),true);
+  assert.equal(x.ids.get('modal-actions').children.length,1);assert.equal(x.ids.get('modal-actions').children[0].textContent,'閉じる');
+  assert.match(x.ids.get('modal-body').innerHTML,/保存枠が12個/);
+  assert.equal(x.ids.get('claim-kit').disabled,true);
+ });
+ await test('summon chips inspect races and priority selection does not sacrifice a creature',()=>{
+  const x=env();x.run("summon(p,'spirit',2);summon(p,'undead',2);summon(e,'dragon',1);renderBattle();const rosterBefore=JSON.stringify(p.tribes),riftBefore=p.rift,shieldBefore=p.shield");
+  assert.equal((x.ids.get('player-summons').innerHTML.match(/data-summon-race=/g)||[]).length,2);
+  assert.ok(x.ids.get('enemy-summons').innerHTML.includes('🐉'));
+  assert.equal(x.ids.get('enemy-summons').innerHTML.includes('data-summon-race='),false);
+  x.clickDynamic('player-summons','data-summon-race','undead');
+  assert.match(x.ids.get('modal-title').textContent,/不死者/);
+  assert.match(x.ids.get('modal-body').innerHTML,/生贄/);
+  assert.equal(x.run('JSON.stringify(p.tribes)===rosterBefore'),true);
+  x.ids.get('modal-actions').children.at(-1).click();
+  assert.equal(x.run('p.sacrificePriority'),'undead');assert.equal(x.run('p.minions'),4);
+  assert.equal(x.run('JSON.stringify(p.tribes)===rosterBefore'),true);
+  assert.equal(x.run('p.rift===riftBefore&&p.shield===shieldBefore'),true);
+  assert.match(x.ids.get('player-summons').innerHTML,/is-priority[^>]*data-summon-race="undead"/);
+ });
+
+ console.log(JSON.stringify({passed:results.length,failed:0,scope:'UI logic with DOM fixture; no browser rendering'}));
+})().catch(e=>{console.error(e);process.exitCode=1});
